@@ -1071,7 +1071,7 @@ final class TransferQueueViewModel {
 
         // Off the main actor: enumerating a big tree takes long enough to
         // freeze the UI.
-        let (relativeDirs, files) = try await Task.detached {
+        let tree = try await Task.detached {
             try Self.walkLocalTree(at: folderURL)
         }.value
 
@@ -1083,12 +1083,12 @@ final class TransferQueueViewModel {
         // genuinely missing parent surfaces as a visible failed upload below.
         try await withOwnConnection(to: connection) { client in
             try? await client.createDirectory(at: root)
-            for dir in relativeDirs.sorted() {
+            for dir in tree.dirs.sorted() {
                 try? await client.createDirectory(at: "\(root)/\(dir)")
             }
         }
         enqueueBatch(connection: connection, direction: .upload,
-                     items: files.map { ($0.local, "\(root)/\($0.relative)") })
+                     items: tree.files.map { ($0.local, "\(root)/\($0.relative)") })
     }
 
     /// Run `body` on a connection opened just for it and closed afterwards.
