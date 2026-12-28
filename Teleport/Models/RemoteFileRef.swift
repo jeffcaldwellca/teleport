@@ -24,6 +24,17 @@ struct RemoteFileRef: Codable, Transferable {
         CodableRepresentation(contentType: .teleportRemoteItem)
     }
 
+    /// Whether a drag lists this payload after the real file rather than before.
+    ///
+    /// From macOS 27 Finder takes the first representation of a drag, whatever
+    /// it is: with the payload first, it saves that as a file called "Teleport
+    /// Remote Item". The panes find the payload wherever it is in the list
+    /// there (see `items(on:)`).
+    static let isExportedLast: Bool = {
+        if #available(macOS 27, *) { return true }
+        return false
+    }()
+
     /// The remote items on `pasteboard`, in the order they were dragged.
     ///
     /// Asks for the in-app payload and nothing else. A drag also promises the

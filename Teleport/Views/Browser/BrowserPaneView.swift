@@ -1550,10 +1550,14 @@ struct RemoteFileDrag: Transferable, Sendable {
         // In-app first: the local pane asks for the lightweight ref, so a
         // pane-to-pane drop never triggers the blocking temp-file export.
         ProxyRepresentation(exporting: \.ref)
+            .exportingCondition { _ in !RemoteFileRef.isExportedLast }
         // Finder/Desktop drops still get real file contents at drop time.
         FileRepresentation(exportedContentType: .data) { drag in
             try await drag.download()
         }
+        .suggestedFileName { $0.fileName }
+        ProxyRepresentation(exporting: \.ref)
+            .exportingCondition { _ in RemoteFileRef.isExportedLast }
     }
 
     private func download() async throws -> SentTransferredFile {
@@ -1596,9 +1600,13 @@ struct RemoteFolderDrag: Transferable, Sendable {
 
     static var transferRepresentation: some TransferRepresentation {
         ProxyRepresentation(exporting: \.ref)
+            .exportingCondition { _ in !RemoteFileRef.isExportedLast }
         FileRepresentation(exportedContentType: .folder) { drag in
             try await drag.downloadTree()
         }
+        .suggestedFileName { $0.folderName }
+        ProxyRepresentation(exporting: \.ref)
+            .exportingCondition { _ in RemoteFileRef.isExportedLast }
     }
 
     private func downloadTree() async throws -> SentTransferredFile {
