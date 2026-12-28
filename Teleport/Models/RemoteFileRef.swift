@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import CoreTransferable
 import UniformTypeIdentifiers
 
@@ -22,5 +22,17 @@ struct RemoteFileRef: Codable, Transferable {
 
     static var transferRepresentation: some TransferRepresentation {
         CodableRepresentation(contentType: .teleportRemoteItem)
+    }
+
+    /// The remote items on `pasteboard`, in the order they were dragged.
+    ///
+    /// Asks for the in-app payload and nothing else. A drag also promises the
+    /// real files, and those must not be asked for here: the main thread would
+    /// wait for a download that needs the main thread to run.
+    static func items(on pasteboard: NSPasteboard) -> [RemoteFileRef] {
+        let type = NSPasteboard.PasteboardType(UTType.teleportRemoteItem.identifier)
+        return (pasteboard.pasteboardItems ?? []).compactMap { item in
+            item.data(forType: type).flatMap { try? JSONDecoder().decode(RemoteFileRef.self, from: $0) }
+        }
     }
 }

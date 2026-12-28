@@ -424,16 +424,18 @@ struct FileListView: View {
     /// `dropOperation` decides per drag what (if anything) a drop would do.
     private let acceptedDropTypes: [UTType] = [.teleportRemoteItem, .fileURL]
 
-    /// Whether the local pane's folder rows take local files themselves, rather
-    /// than leaving them to `PaneDropDelegate`.
+    /// Whether folder rows take items dragged from their own pane themselves,
+    /// rather than leaving them to `PaneDropDelegate`.
     ///
     /// From macOS 27 a drag from the remote pane carries `public.file-url` too,
-    /// for its file promise. Rows claiming that type then take the remote pane's
-    /// drags as well: the table refuses them on empty space, can't import them
-    /// on a folder row, and crashes if the list has just become empty. Drags
-    /// that start in the local pane do reach the pane's own handler there, so
-    /// the rows don't need to claim anything.
-    private static let localRowsTakeDrops: Bool = {
+    /// for its file promise. Local rows claiming that type then take the remote
+    /// pane's drags as well: the table refuses them on empty space, can't import
+    /// them on a folder row, and crashes if the list has just become empty.
+    /// Remote rows only claim the in-app payload, but SwiftUI asks for the
+    /// promised files all the same when it hands over a drop, which hangs (see
+    /// `PaneDropDelegate.performDrop`). Drags do reach the handler of the pane
+    /// they started in there, so the rows don't need to claim anything.
+    private static let rowsTakeDrops: Bool = {
         if #available(macOS 27, *) { return false }
         return true
     }()
@@ -529,9 +531,9 @@ struct FileListView: View {
                 // payload only. It has to stay that narrow: once a row claims a
                 // payload type the table rejects it everywhere else (file rows,
                 // empty space), which would kill the pane-wide fallback.
-                // Local folder rows can't be that narrow on macOS 27, so there
-                // they leave it all to the pane: see `localRowsTakeDrops`.
-                if vm.isLocal, item.isDropTargetFolder, Self.localRowsTakeDrops {
+                // From macOS 27 the rows leave it all to the pane instead: see
+                // `rowsTakeDrops`.
+                if vm.isLocal, item.isDropTargetFolder, Self.rowsTakeDrops {
                     // Local folder: dropping local items on it moves/copies them inside.
                     TableRow(item)
                         .draggable(URL(fileURLWithPath: item.path))
@@ -560,16 +562,23 @@ struct FileListView: View {
                     // Remote folder → in-app ref (recursive queue download on
                     // the local pane) + directory promise for Finder drops.
                     // Dropping remote items on it moves them into the folder.
-                    TableRow(item)
-                        .draggable(RemoteFolderDrag(sessionID: session.id,
-                                                    connection: session.connection,
-                                                    queue: appState.transferQueue,
-                                                    remotePath: item.path,
-                                                    folderName: safeName))
-                        .dropDestination(for: RemoteFileRef.self) { refs in
-                            moveRemote(refs, into: item)
-                        }
-                        .contextMenu { contextMenu(for: item) }
+                    let drag = RemoteFolderDrag(sessionID: session.id,
+                                                connection: session.connection,
+                                                queue: appState.transferQueue,
+                                                remotePath: item.path,
+                                                folderName: safeName)
+                    if Self.rowsTakeDrops {
+                        TableRow(item)
+                            .draggable(drag)
+                            .dropDestination(for: RemoteFileRef.self) { refs in
+                                moveRemote(refs, into: item)
+                            }
+                            .contextMenu { contextMenu(for: item) }
+                    } else {
+                        TableRow(item)
+                            .draggable(drag)
+                            .contextMenu { contextMenu(for: item) }
+                    }
                 } else {
                     TableRow(item)
                         .contextMenu { contextMenu(for: item) }
@@ -622,7 +631,8 @@ struct FileListView: View {
                 if isDropTargeted != targeted { isDropTargeted = targeted }
                 if dropFolderFrame != frame { dropFolderFrame = frame }
             },
-            perform: { providers, folder in performDrop(providers, into: folder) }
+            perform: { providers, folder in performDrop(providers, into: folder) },
+            performRemote: { refs, folder in performDrop(refs, into: folder) }
         ))
         .onKeyPress(.return) {
             guard let item = vm.selectedFileItems.first else { return .ignored }
@@ -1182,10 +1192,9 @@ struct FileListView: View {
 
     /// Whether dropping `info` here would do anything (highlight + accept). A
     /// drag from the remote pane also exposes a file promise, so the
-    /// remote-item payload is checked first and wins. Remote items dragged
-    /// within the remote pane are handled by the folder rows' own
-    /// `dropDestination` and never arrive here; local files dragged within the
-    /// local pane do from macOS 27 (see `localRowsTakeDrops`).
+    /// remote-item payload is checked first and wins. Items dragged within
+    /// their own pane only arrive here from macOS 27; before that the folder
+    /// rows' own `dropDestination` handles them (see `rowsTakeDrops`).
     private func canDrop(_ info: DropInfo, into folder: FileItem?) -> Bool {
         let remoteItems = info.hasItemsConforming(to: [.teleportRemoteItem])
         let localFiles  = !remoteItems && info.hasItemsConforming(to: [.fileURL])
@@ -1237,6 +1246,19 @@ struct FileListView: View {
             }
         }
         return false
+    }
+
+    /// Route a completed drop of remote items. `folder` is the hovered folder
+    /// row, if any.
+    private func performDrop(_ refs: [RemoteFileRef], into folder: FileItem?) -> Bool {
+        guard !refs.isEmpty else { return false }
+        if vm.isLocal {
+            downloadRefs(refs, into: URL(fileURLWithPath: folder?.path ?? vm.currentPath))
+            return true
+        }
+        guard let folder else { return false }
+        moveRemote(refs, into: folder)
+        return true
     }
 
     /// Decode the in-app remote-item payloads carried by `providers`.
@@ -1316,6 +1338,7 @@ struct PaneDropDelegate: DropDelegate {
     let canDrop: (DropInfo, FileItem?) -> Bool
     let hover: (_ targeted: Bool, _ folderFrame: CGRect?) -> Void
     let perform: ([NSItemProvider], FileItem?) -> Bool
+    let performRemote: ([RemoteFileRef], FileItem?) -> Bool
 
     func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: types) }
 
@@ -1341,6 +1364,13 @@ struct PaneDropDelegate: DropDelegate {
         hover(false, nil)
         let target = folderAt(info.location)
         guard canDrop(info, target?.folder) else { return false }
+        // From macOS 27, `itemProviders` can't be used for remote items: it
+        // makes the main thread wait for the files the drag promises. For a
+        // folder that never ends, because the download needs the main thread
+        // too, and with several items their payloads never arrive.
+        if #available(macOS 27, *), info.hasItemsConforming(to: [.teleportRemoteItem]) {
+            return performRemote(RemoteFileRef.items(on: NSPasteboard(name: .drag)), target?.folder)
+        }
         return perform(info.itemProviders(for: types), target?.folder)
     }
 }
