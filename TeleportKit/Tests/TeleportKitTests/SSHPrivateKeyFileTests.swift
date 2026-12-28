@@ -17,12 +17,16 @@ final class SSHPrivateKeyFileTests: XCTestCase {
     }
 
     /// Returns (private key text, "type base64" from the .pub file).
-    private func generate(_ type: String, bits: Int? = nil, passphrase: String = "", cipher: String? = nil) throws -> (key: String, pub: String) {
+    private func generate(_ type: String, bits: Int? = nil, passphrase: String = "", cipher: String? = nil,
+                          rounds: Int? = nil) throws -> (key: String, pub: String) {
         let path = dir.appending(component: "key-\(UUID().uuidString)").path
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh-keygen")
-        process.arguments = ["-q", "-t", type] + (bits.map { ["-b", String($0)] } ?? [])
-            + (cipher.map { ["-Z", $0] } ?? []) + ["-N", passphrase, "-C", "test", "-f", path]
+        var arguments = ["-q", "-t", type, "-N", passphrase, "-C", "test", "-f", path]
+        if let bits { arguments += ["-b", String(bits)] }
+        if let cipher { arguments += ["-Z", cipher] }
+        if let rounds { arguments += ["-a", String(rounds)] }
+        process.arguments = arguments
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         try process.run()
@@ -118,6 +122,43 @@ final class SSHPrivateKeyFileTests: XCTestCase {
                 XCTAssertTrue(message.contains("aes256-cbc"), message)
             }
         }
+    }
+
+    // MARK: - KDF rounds
+
+    /// ssh-keygen's default was 16 rounds, then 24, and is 32 since OpenSSH
+    /// 10.6. `-a 100` is common advice.
+    func test_encrypted_withAnyUsualNumberOfRounds_parses() throws {
+        for rounds in [16, 24, 32, 100] {
+            let (key, pub) = try generate("ed25519", passphrase: "correct horse", rounds: rounds)
+            XCTAssertEqual(try publicKey(key, passphrase: "correct horse"), pub, "\(rounds) rounds")
+        }
+        let (rsa, rsaPub) = try generate("rsa", bits: 2048, passphrase: "correct horse", rounds: 32)
+        XCTAssertEqual(try publicKey(rsa, passphrase: "correct horse"), rsaPub)
+    }
+
+    func test_encrypted_withTooManyRounds_saysSo_withoutBlamingThePassphrase() throws {
+        let (key, _) = try generate("ed25519", passphrase: "correct horse", rounds: 16)
+        let tooMany = try settingRounds(1025, in: key)
+        for passphrase in [nil, "correct horse"] {
+            XCTAssertThrowsError(try publicKey(tooMany, passphrase: passphrase)) { error in
+                guard case .unsupported(let message)? = error as? SSHPrivateKeyFile.Failure else {
+                    return XCTFail("Expected .unsupported, got \(error)")
+                }
+                XCTAssertTrue(message.contains("1025"), message)
+            }
+        }
+    }
+
+    /// Rewrites the round count in a key file's header. The key no longer
+    /// decrypts, but generating one with this many rounds takes seconds.
+    private func settingRounds(_ rounds: UInt32, in key: String) throws -> String {
+        let lines = key.split(separator: "\n")
+        var data = try XCTUnwrap(Data(base64Encoded: lines.dropFirst().dropLast().joined()))
+        // string "bcrypt", then string { string salt (16 bytes), uint32 rounds }
+        let start = try XCTUnwrap(data.range(of: Data("bcrypt".utf8))).upperBound + 4 + 4 + 16
+        withUnsafeBytes(of: rounds.bigEndian) { data.replaceSubrange(start..<start + 4, with: $0) }
+        return "\(lines[0])\n\(data.base64EncodedString())\n\(lines[lines.count - 1])\n"
     }
 
     func test_canUnlock_isFalseOnlyForAWrongPassphrase() throws {

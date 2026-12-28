@@ -86,6 +86,15 @@ public enum SSHPrivateKeyFile {
             )
         }
 
+        // Likewise for a key that takes more work to unlock than Citadel allows.
+        if let rounds = container.kdfRounds, rounds > Self.maximumKDFRounds {
+            throw Failure.unsupported(
+                "This key uses \(rounds) KDF rounds, and at most \(Self.maximumKDFRounds) can be read here. " +
+                "Re-encrypt it with `ssh-keygen -p -a 100 -f <key file>`, or add it to ssh-agent and turn on " +
+                "\u{201C}Use ssh-agent\u{201D}."
+            )
+        }
+
         switch container.keyType {
         case "ssh-ed25519":
             if encrypted && passphrase == nil { throw Failure.passphraseRequired }
@@ -124,6 +133,11 @@ public enum SSHPrivateKeyFile {
     }
 
     private static let decryptableCiphers: Set<String> = ["none", "aes128-ctr", "aes256-ctr"]
+
+    /// `OpenSSH.KDF.maximumBCryptRounds` in the vendored Citadel. ssh-keygen
+    /// uses 16, 24 or 32 rounds by default, depending on its version, and
+    /// `-a` sets any other number.
+    private static let maximumKDFRounds: UInt32 = 1024
 
     /// Editors and copy-paste leave CRLF line endings and stray blank lines.
     private static func normalise(_ text: String) -> String {
@@ -192,6 +206,8 @@ public enum SSHPrivateKeyFile {
 /// what kind of key it holds and whether it is encrypted.
 private struct OpenSSHContainer {
     let cipher: String
+    /// bcrypt rounds; nil when the key isn't encrypted.
+    let kdfRounds: UInt32?
     let keyType: String
     let privateSection: ByteBuffer
 
@@ -208,12 +224,15 @@ private struct OpenSSHContainer {
         guard buffer.readBytes(length: magic.count) == magic,
               let cipher = buffer.readSSHString().map({ String(buffer: $0) }),
               buffer.readSSHString() != nil,                       // kdf name
-              buffer.readSSHString() != nil,                       // kdf options
+              var kdfOptions = buffer.readSSHString(),
               buffer.readInteger(as: UInt32.self) == 1,            // number of keys
               var publicBlob = buffer.readSSHString(),
               let keyType = publicBlob.readSSHString().map({ String(buffer: $0) }),
               let privateSection = buffer.readSSHString() else { return nil }
         self.cipher = cipher
+        // `string salt, uint32 rounds`, or nothing at all without encryption.
+        let salt = kdfOptions.readSSHString()
+        self.kdfRounds = salt == nil ? nil : kdfOptions.readInteger(as: UInt32.self)
         self.keyType = keyType
         self.privateSection = privateSection
     }

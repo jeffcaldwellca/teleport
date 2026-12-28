@@ -245,6 +245,10 @@ enum OpenSSH {
         
         case none
         case bcrypt(salt: ByteBuffer, iterations: UInt32)
+
+        /// The time to derive the key grows with the rounds, so a damaged or
+        /// hostile file must not be able to ask for billions of them.
+        static let maximumBCryptRounds: UInt32 = 1024
         
         func withKeyAndIV<T>(
             cipher: Cipher,
@@ -443,7 +447,7 @@ extension OpenSSH.KDF {
             guard
                 let salt = options.readSSHBuffer(),
                 let rounds: UInt32 = options.readInteger(),
-                rounds < 32
+                rounds >= 1, rounds <= Self.maximumBCryptRounds
             else {
                 throw InvalidOpenSSHKey.invalidOrUnsupportedBCryptConfig
             }

@@ -35,6 +35,15 @@ including the partial-success variant added to swift-nio-ssh, and lets the
 built-in wrapper check the server's list for the new keyboard-interactive
 offer.
 
+### `Sources/Citadel/OpenSSHKey.swift` — accept keys with 32 or more KDF rounds
+
+Upstream refuses an encrypted key file with 32 or more bcrypt rounds. That is
+ssh-keygen's default since OpenSSH 10.6, and `-a` could always set it higher.
+The limit is now `OpenSSH.KDF.maximumBCryptRounds` (1024), and zero rounds are
+refused. `SSHPrivateKeyFile` in TeleportKit repeats the number so it can name
+the problem; keep the two the same. Covered by `SSHPrivateKeyFileTests` in
+TeleportKit's test target.
+
 ### `Sources/Citadel/SFTP/SFTPMessageParser.swift` — bound the packet length
 
 The parser read a 32-bit length and asked for more data until that many
