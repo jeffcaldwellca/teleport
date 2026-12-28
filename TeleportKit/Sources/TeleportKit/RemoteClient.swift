@@ -40,6 +40,10 @@ public protocol RemoteClient: AnyObject, Sendable {
     /// `remoteModifiedDate`).
     func ping() async throws
 
+    /// What protects the current connection, or nil if there is none (or the
+    /// client can't tell).
+    func security() async -> ConnectionSecurity?
+
     /// Create a remote directory (and intermediate parents if possible).
     func createDirectory(at absolutePath: String) async throws
 
@@ -66,6 +70,10 @@ public protocol RemoteClient: AnyObject, Sendable {
 
     /// Returns true if the remote path exists (file or directory).
     func fileExists(at remotePath: String) async -> Bool
+}
+
+public extension RemoteClient {
+    func security() async -> ConnectionSecurity? { nil }
 }
 
 public enum RemoteClientError: LocalizedError {

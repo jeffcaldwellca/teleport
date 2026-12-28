@@ -261,6 +261,22 @@ private final class FTPSocket {
         }
     }
 
+    /// What the handshake settled on, or nil without TLS.
+    var negotiatedTLS: ConnectionSecurity.TLS? {
+        guard let ssl else { return nil }
+        var version = SSLProtocol.sslProtocolUnknown
+        var cipher = SSLCipherSuite()
+        guard SSLGetNegotiatedProtocolVersion(ssl, &version) == noErr,
+              SSLGetNegotiatedCipher(ssl, &cipher) == noErr else { return nil }
+        let versionName = switch version {
+        case .tlsProtocol12: "TLS 1.2"
+        case .tlsProtocol13: "TLS 1.3"
+        default:             "TLS"
+        }
+        return .init(version: versionName,
+                     cipherSuite: ConnectionSecurity.TLS.name(ofCipherSuite: UInt16(truncatingIfNeeded: cipher)))
+    }
+
     private static func evaluateServerTrust(
         _ ctx: SSLContext, serverName: String, port: Int, pinnedFingerprint: String?
     ) throws {
@@ -674,6 +690,12 @@ public actor FTPClient: RemoteClient {
         }
         socket = nil
         tlsActive = false
+    }
+
+    public func security() async -> ConnectionSecurity? {
+        guard let socket else { return nil }
+        guard tlsActive else { return .unencrypted }
+        return socket.negotiatedTLS.map { .tls($0) }
     }
 
     // MARK: - List Directory

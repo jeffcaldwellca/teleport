@@ -74,6 +74,8 @@ struct SSHKeyExchangeStateMachine {
     private var transportProtectionSchemes: [NIOSSHTransportProtection.Type]
     private var keyExchangeAlgorithms: [NIOSSHKeyExchangeAlgorithmProtocol.Type]
     private var previousSessionIdentifier: ByteBuffer?
+    // Teleport patch: report the negotiated algorithms.
+    private let remoteVersion: String
 
     init(allocator: ByteBufferAllocator, loop: EventLoop, role: SSHConnectionRole, remoteVersion: String, keyExchangeAlgorithms: [NIOSSHKeyExchangeAlgorithmProtocol.Type], transportProtectionSchemes: [NIOSSHTransportProtection.Type], previousSessionIdentifier: ByteBuffer?) {
         self.allocator = allocator
@@ -84,6 +86,7 @@ struct SSHKeyExchangeStateMachine {
         self.keyExchangeAlgorithms = keyExchangeAlgorithms
         self.transportProtectionSchemes = transportProtectionSchemes
         self.previousSessionIdentifier = previousSessionIdentifier
+        self.remoteVersion = remoteVersion
 
         switch self.role {
         case .client:
@@ -274,6 +277,15 @@ struct SSHKeyExchangeStateMachine {
                 guard case .client(let clientConfig) = self.role else {
                     preconditionFailure("Should not be in .keyExchangeInitSent as server")
                 }
+
+                // Teleport patch: report the negotiated algorithms.
+                clientConfig.serverAuthDelegate.negotiatedTransport(NIOSSHNegotiatedTransport(
+                    keyExchangeAlgorithm: String(negotiated.negotiatedKeyExchangeAlgorithm),
+                    hostKeyAlgorithm: String(negotiated.negotiatedHostKeyAlgorithm),
+                    cipher: negotiated.negotiatedProtection.cipherName,
+                    mac: negotiated.negotiatedMacAlgorithm.map { String($0) },
+                    remoteVersion: self.remoteVersion
+                ))
                 
                 // Check if this is a certificate and validate it if we have trusted CAs
                 if let certifiedKey = NIOSSHCertifiedPublicKey(message.hostKey),

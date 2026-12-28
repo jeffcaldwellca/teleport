@@ -56,3 +56,9 @@ an empty reply counts as one entry so endless empty replies end too).
 
 Both are covered by `SFTPMessageParserTests` and `SFTPListingLimitTests`
 in TeleportKit's test target.
+
+### `Sources/Citadel/ClientSession.swift` — pass on the negotiated algorithms
+
+`SSHHostKeyValidator` forwards `negotiatedTransport(_:)`, added to
+swift-nio-ssh (see its TELEPORT-PATCHES.md), to a custom validator. Covered by
+`ConnectionSecurityTests` in TeleportKit's test target.
