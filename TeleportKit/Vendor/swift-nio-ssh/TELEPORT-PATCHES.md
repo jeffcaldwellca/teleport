@@ -56,6 +56,19 @@ Servers that take passwords through PAM, and two-factor
 Covered by `KeyboardInteractiveMessageTests` (wire format) and
 `SFTPClientKeyboardInteractiveTests` (end to end) in TeleportKit's test target.
 
+## Patch: report the negotiated algorithms
+
+Upstream keeps the outcome of the key exchange to itself, so there is no way
+to show the user what protects a connection.
+
+- `NIOSSHNegotiatedTransport`: the key exchange, host key, cipher and MAC
+  names, and the server's identification string.
+- `NIOSSHClientServerAuthenticationDelegate.negotiatedTransport(_:)`, called
+  just before the host key is validated, on every key exchange. The default
+  does nothing.
+
+Covered by `ConnectionSecurityTests` in TeleportKit's test target.
+
 ## Patch: ask before signing (public key queries, RFC 4252 section 7)
 
 Upstream's client signs every public key it offers, straight away. With keys

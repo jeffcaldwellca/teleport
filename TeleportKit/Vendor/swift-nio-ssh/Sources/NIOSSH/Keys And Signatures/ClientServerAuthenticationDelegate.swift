@@ -39,6 +39,24 @@ public protocol NIOSSHClientServerAuthenticationDelegate {
     ///      - certifiedKey: The parsed certificate information
     ///      - validationCompletePromise: A promise that must be succeeded or failed based on whether the certificate is trusted.
     func validateHostCertificate(hostKey: NIOSSHPublicKey, certifiedKey: NIOSSHCertifiedPublicKey, validationCompletePromise: EventLoopPromise<Void>)
+
+    // Teleport patch: report the negotiated algorithms.
+    /// Invoked with what was negotiated, just before the host key is validated. Happens again on every rekey.
+    ///
+    /// The default implementation does nothing.
+    func negotiatedTransport(_ transport: NIOSSHNegotiatedTransport)
+}
+
+// Teleport patch: report the negotiated algorithms.
+/// The algorithms client and server settled on in a key exchange, by the names they have on the wire.
+public struct NIOSSHNegotiatedTransport: Hashable, Sendable {
+    public var keyExchangeAlgorithm: String
+    public var hostKeyAlgorithm: String
+    public var cipher: String
+    /// `nil` if no MAC was negotiated. Ciphers that authenticate by themselves ignore the one that was.
+    public var mac: String?
+    /// The peer's identification string, e.g. `SSH-2.0-OpenSSH_9.9`.
+    public var remoteVersion: String
 }
 
 // Provide default implementation for backward compatibility
@@ -47,4 +65,7 @@ public extension NIOSSHClientServerAuthenticationDelegate {
         // By default, just call the regular host key validation
         self.validateHostKey(hostKey: hostKey, validationCompletePromise: validationCompletePromise)
     }
+
+    // Teleport patch: report the negotiated algorithms.
+    func negotiatedTransport(_ transport: NIOSSHNegotiatedTransport) {}
 }

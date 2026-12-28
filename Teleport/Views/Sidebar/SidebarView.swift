@@ -114,16 +114,10 @@ struct SidebarView: View {
             Spacer(minLength: 4)
 
             if let session = appState.activeSession {
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(.green)
-                        .frame(width: 7, height: 7)
-                    Text(session.connection.host)
-                        .font(.caption)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .foregroundStyle(.secondary)
-                }
+                SessionStatusButton(session: session)
+                    // A popover left open belongs to the session it was
+                    // opened for, not the next one on screen.
+                    .id(session.id)
 
                 Button {
                     Task { await appState.disconnect() }
@@ -156,6 +150,97 @@ struct SidebarView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .background(.bar)
+    }
+}
+
+// MARK: - SessionStatusButton
+
+/// The connected server at the bottom of the sidebar. Click it for the
+/// connection's details.
+private struct SessionStatusButton: View {
+    let session: RemoteSession
+    @State private var showingDetails = false
+
+    var body: some View {
+        Button { showingDetails.toggle() } label: {
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(.green)
+                    .frame(width: 7, height: 7)
+                Text(session.connection.host)
+                    .font(.caption)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .foregroundStyle(.secondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Show connection details")
+        .accessibilityLabel("Connected to \(session.connection.host)")
+        .accessibilityHint("Shows connection details")
+        .popover(isPresented: $showingDetails, arrowEdge: .top) {
+            ConnectionDetailsView(session: session)
+        }
+    }
+}
+
+// MARK: - ConnectionDetailsView
+
+/// What the client and the server agreed on to protect the connection.
+struct ConnectionDetailsView: View {
+    let session: RemoteSession
+    @State private var security: ConnectionSecurity?
+    @State private var isLoaded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Connection Details")
+                .font(.headline)
+
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 5) {
+                row("Server", "\(session.connection.host):\(session.connection.port)")
+                row("User", session.connection.username)
+                ForEach(security?.details ?? []) { row($0.label, $0.value, isIdentifier: $0.isIdentifier) }
+            }
+
+            if !isLoaded {
+                // An FTP connection answers once it's done with what it's doing.
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text("Checking…").font(.caption).foregroundStyle(.secondary)
+                }
+            } else if security == .unencrypted {
+                Label("Your password and files are sent unencrypted.", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            } else if security == nil {
+                Text("The connection is closed. It reopens when you next use it.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(14)
+        // Fits a fingerprint on one line.
+        .frame(width: 440, alignment: .leading)
+        .task {
+            security = await session.client.security()
+            isLoaded = true
+        }
+    }
+
+    private func row(_ label: String, _ value: String, isIdentifier: Bool = false) -> some View {
+        GridRow {
+            Text(label)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .gridColumnAlignment(.trailing)
+            Text(value)
+                .font(isIdentifier ? .system(.caption, design: .monospaced) : .callout)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 

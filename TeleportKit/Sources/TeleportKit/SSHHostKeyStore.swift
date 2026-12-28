@@ -253,6 +253,7 @@ public final class CapturingHostKeyValidator: NIOSSHClientServerAuthenticationDe
 
     private let lock = NSLock()
     private var _captured: String?
+    private var _transport: NIOSSHNegotiatedTransport?
 
     public init(expected: String? = nil) {
         self.expected = expected
@@ -262,6 +263,21 @@ public final class CapturingHostKeyValidator: NIOSSHClientServerAuthenticationDe
     public var captured: String? {
         lock.lock(); defer { lock.unlock() }
         return _captured
+    }
+
+    /// What the latest key exchange settled on, and with which host key.
+    var security: ConnectionSecurity? {
+        lock.lock(); defer { lock.unlock() }
+        return _transport.map {
+            .ssh(.init(keyExchange: $0.keyExchangeAlgorithm, hostKeyAlgorithm: $0.hostKeyAlgorithm,
+                       hostKeyFingerprint: _captured, cipher: $0.cipher, mac: $0.mac,
+                       serverVersion: $0.remoteVersion))
+        }
+    }
+
+    public func negotiatedTransport(_ transport: NIOSSHNegotiatedTransport) {
+        lock.lock(); defer { lock.unlock() }
+        _transport = transport
     }
 
     public func validateHostKey(hostKey: NIOSSHPublicKey, validationCompletePromise: EventLoopPromise<Void>) {

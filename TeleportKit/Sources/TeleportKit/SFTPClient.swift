@@ -24,6 +24,8 @@ public actor SFTPClient: RemoteClient {
 
     private var ssh: SSHClient?
     private var sftp: Citadel.SFTPClient?
+    /// Saw the handshake of the current connection, and sees any rekeying.
+    private var handshake: CapturingHostKeyValidator?
 
     /// The event loop this client's connection runs on. Each connection
     /// attempt gets one of its own because shutting it down is the only way
@@ -197,6 +199,7 @@ public actor SFTPClient: RemoteClient {
         }
         guard let client = connected else { throw RemoteClientError.authenticationFailed }
         ssh = client
+        handshake = validator
 
         do {
             sftp = try await client.openSFTP(logger: Self.logger)
@@ -489,7 +492,13 @@ public actor SFTPClient: RemoteClient {
         // a normal close these are the last references.
         sftp = nil
         ssh = nil
+        handshake = nil
         await eventLoopGroup.shutdown()
+    }
+
+    public func security() async -> ConnectionSecurity? {
+        guard let ssh, ssh.isConnected else { return nil }
+        return handshake?.security
     }
 
     private func closePolitely() async {

@@ -303,6 +303,11 @@ public struct SSHHostKeyValidator: NIOSSHClientServerAuthenticationDelegate, Sen
             validator.validateHostKey(hostKey: hostKey, validationCompletePromise: validationCompletePromise)
         }
     }
+
+    // Teleport patch: pass the negotiated algorithms on to a custom validator.
+    public func negotiatedTransport(_ transport: NIOSSHNegotiatedTransport) {
+        if case .custom(let validator) = method { validator.negotiatedTransport(transport) }
+    }
     
     /// Creates a new host key validator that will validate the host key against the given set of trusted keys. If the host key is not in the set, the validation will fail.
     /// - Parameter keys: The set of trusted keys.
