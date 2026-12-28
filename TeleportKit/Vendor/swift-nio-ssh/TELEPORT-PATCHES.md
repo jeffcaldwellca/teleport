@@ -83,3 +83,20 @@ Covered by `SFTPClientAgentQueryTests` in TeleportKit's test target, against
 OpenSSH's sshd (only the key it accepts is signed with) and against
 SwiftNIO SSH's own server.
 
+## Patch: no window adjust after our own close
+
+Backport of [apple/swift-nio-ssh#144](https://github.com/apple/swift-nio-ssh/pull/144)
+(0.7.0), which the fork predates. After we send `SSH_MSG_CHANNEL_CLOSE`, data
+the server had already sent still arrives. Reading more than half a window of
+it made `SSHChildChannel.deliverSingleRead` send a window adjust, which
+`ChildChannelStateMachine` treats as a programming error and traps on. Closing
+an SFTP channel with reads in flight, as cancelling a large download does,
+crashed the app (GitHub issue #6).
+
+- `deliverSingleRead` also checks `state.sentClose` before adjusting the
+  window. The data itself is still delivered.
+
+Upstream already has this, so drop the patch when upgrading to a base that
+includes 0.7.0.
+
+Covered by `SSHWindowAdjustAfterCloseTests` in TeleportKit's test target.
