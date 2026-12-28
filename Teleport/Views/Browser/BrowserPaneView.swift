@@ -424,6 +424,20 @@ struct FileListView: View {
     /// `dropOperation` decides per drag what (if anything) a drop would do.
     private let acceptedDropTypes: [UTType] = [.teleportRemoteItem, .fileURL]
 
+    /// Whether the local pane's folder rows take local files themselves, rather
+    /// than leaving them to `PaneDropDelegate`.
+    ///
+    /// From macOS 27 a drag from the remote pane carries `public.file-url` too,
+    /// for its file promise. Rows claiming that type then take the remote pane's
+    /// drags as well: the table refuses them on empty space, can't import them
+    /// on a folder row, and crashes if the list has just become empty. Drags
+    /// that start in the local pane do reach the pane's own handler there, so
+    /// the rows don't need to claim anything.
+    private static let localRowsTakeDrops: Bool = {
+        if #available(macOS 27, *) { return false }
+        return true
+    }()
+
     /// Read in `body` so the pane re-renders live when Settings changes it.
     private var textSize: Preferences.FileListTextSize { Preferences.shared.fileListTextSize }
 
@@ -515,7 +529,9 @@ struct FileListView: View {
                 // payload only. It has to stay that narrow: once a row claims a
                 // payload type the table rejects it everywhere else (file rows,
                 // empty space), which would kill the pane-wide fallback.
-                if vm.isLocal, item.isDropTargetFolder {
+                // Local folder rows can't be that narrow on macOS 27, so there
+                // they leave it all to the pane: see `localRowsTakeDrops`.
+                if vm.isLocal, item.isDropTargetFolder, Self.localRowsTakeDrops {
                     // Local folder: dropping local items on it moves/copies them inside.
                     TableRow(item)
                         .draggable(URL(fileURLWithPath: item.path))
@@ -524,7 +540,7 @@ struct FileListView: View {
                         }
                         .contextMenu { contextMenu(for: item) }
                 } else if vm.isLocal {
-                    // Local file → real file URL (drag to remote pane / Finder).
+                    // Local item → real file URL (drag to remote pane / Finder).
                     TableRow(item)
                         .draggable(URL(fileURLWithPath: item.path))
                         .contextMenu { contextMenu(for: item) }
@@ -1166,10 +1182,10 @@ struct FileListView: View {
 
     /// Whether dropping `info` here would do anything (highlight + accept). A
     /// drag from the remote pane also exposes a file promise, so the
-    /// remote-item payload is checked first and wins. Same-pane drags (local
-    /// files on the local pane, remote items on the remote pane) are handled
-    /// by the folder rows' own `dropDestination` and never arrive here, but
-    /// the rules below stay complete in case that changes.
+    /// remote-item payload is checked first and wins. Remote items dragged
+    /// within the remote pane are handled by the folder rows' own
+    /// `dropDestination` and never arrive here; local files dragged within the
+    /// local pane do from macOS 27 (see `localRowsTakeDrops`).
     private func canDrop(_ info: DropInfo, into folder: FileItem?) -> Bool {
         let remoteItems = info.hasItemsConforming(to: [.teleportRemoteItem])
         let localFiles  = !remoteItems && info.hasItemsConforming(to: [.fileURL])
@@ -1292,8 +1308,8 @@ struct FileListView: View {
 /// Finder. Tracks the folder row under the drag (via `TableHandle`) so the
 /// view can highlight it and route the drop into it, and falls back to the
 /// pane's current directory elsewhere. Drags that originate in the same table
-/// don't reach a pane-level drop handler; those go through the folder rows'
-/// `dropDestination` instead.
+/// don't reach a pane-level drop handler while its folder rows claim them with
+/// a `dropDestination` of their own.
 struct PaneDropDelegate: DropDelegate {
     let types: [UTType]
     let folderAt: (CGPoint) -> (folder: FileItem, frame: CGRect?)?
@@ -1307,7 +1323,10 @@ struct PaneDropDelegate: DropDelegate {
         let target = folderAt(info.location)
         guard canDrop(info, target?.folder) else {
             hover(false, nil)
-            return DropProposal(operation: .cancel)
+            // Not `.cancel`: after that SwiftUI stops asking until the drag
+            // leaves the pane, so one that enters over a spot that can't take
+            // it could never go on to a folder row that can.
+            return DropProposal(operation: .forbidden)
         }
         hover(true, target?.frame)
         // Always propose `.copy`: SwiftUI's `draggable` sources only permit
