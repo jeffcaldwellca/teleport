@@ -1,5 +1,6 @@
 import SwiftUI
 import TeleportKit
+import UniformTypeIdentifiers
 
 @main
 struct TeleportApp: App {
@@ -43,14 +44,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var transferQueue: TransferQueueViewModel?
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let queue = transferQueue, queue.hasUnfinishedTransfers else { return .terminateNow }
+        guard confirmQuit() else { return .terminateCancel }
+        discardDragPromise()
+        return .terminateNow
+    }
+
+    private func confirmQuit() -> Bool {
+        guard let queue = transferQueue, queue.hasUnfinishedTransfers else { return true }
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Transfers are still in progress"
         alert.informativeText = "Quitting now stops them. Unfinished downloads keep their partial files, but the queue isn't restored when Teleport reopens."
         alert.addButton(withTitle: "Quit Anyway")
         alert.addButton(withTitle: "Cancel")
-        return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    /// Takes back the file promised by the last drag from the remote pane.
+    ///
+    /// The promise stays on the drag pasteboard after the drag has ended, even
+    /// one that was cancelled. While the app terminates AppKit asks for the
+    /// file, and blocks the main thread until that times out a minute later.
+    private func discardDragPromise() {
+        let pasteboard = NSPasteboard(name: .drag)
+        let ownType = NSPasteboard.PasteboardType(UTType.teleportRemoteItem.identifier)
+        guard pasteboard.types?.contains(ownType) == true else { return }
+        pasteboard.clearContents()
     }
 }
 
