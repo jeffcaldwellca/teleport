@@ -1425,6 +1425,9 @@ struct TableBridge: NSViewRepresentable {
         var onDoubleClick: (Int) -> Void
         weak var anchor: NSView?
         weak var tableView: NSTableView?
+        /// The table's target before this took its place: SwiftUI's own, which
+        /// the sidebar list's single-click `action` is still meant for.
+        private weak var tableTarget: AnyObject?
 
         init(handle: TableHandle?, onConnect: (() -> Void)?, onDoubleClick: @escaping (Int) -> Void) {
             self.handle = handle
@@ -1434,10 +1437,7 @@ struct TableBridge: NSViewRepresentable {
 
         func connectIfNeeded() {
             if let tv = tableView {
-                if tv.target !== self || tv.doubleAction != #selector(handleDoubleClick) {
-                    tv.target = self
-                    tv.doubleAction = #selector(handleDoubleClick)
-                }
+                takeDoubleClicks(from: tv)
                 return
             }
             guard let anchor, let window = anchor.window,
@@ -1461,9 +1461,30 @@ struct TableBridge: NSViewRepresentable {
             guard let tv = best?.table else { return }
             tableView = tv
             handle?.tableView = tv
-            tv.target = self
-            tv.doubleAction = #selector(handleDoubleClick)
+            takeDoubleClicks(from: tv)
             onConnect?()
+        }
+
+        /// `action` and `doubleAction` share one target, so taking it for the
+        /// double click means passing everything else on to the previous one.
+        private func takeDoubleClicks(from tv: NSTableView) {
+            if tv.target !== self {
+                let previous = tv.target
+                // Skip a bridge that went before: it may not outlive this one.
+                tableTarget = (previous as? Coordinator)?.tableTarget ?? previous
+                tv.target = self
+            }
+            if tv.doubleAction != #selector(handleDoubleClick) {
+                tv.doubleAction = #selector(handleDoubleClick)
+            }
+        }
+
+        override func responds(to selector: Selector!) -> Bool {
+            super.responds(to: selector) || tableTarget?.responds(to: selector) == true
+        }
+
+        override func forwardingTarget(for selector: Selector!) -> Any? {
+            tableTarget
         }
 
         @objc private func handleDoubleClick() {
