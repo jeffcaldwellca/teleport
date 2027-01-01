@@ -8,7 +8,7 @@ executables, the DocC catalogue and the DocC plugin dependency are left out;
 depends on it by path.
 
 To upgrade, replace `Sources/NIOSSH`, `LICENSE.txt` and `README.md`, keep this
-`Package.swift`, and re-apply the patch below. Every patched region is marked
+`Package.swift`, and re-apply the patches below. Every patched region is marked
 `Teleport patch`.
 
 ## Upstream
@@ -55,6 +55,18 @@ Servers that take passwords through PAM, and two-factor
 
 Covered by `KeyboardInteractiveMessageTests` (wire format) and
 `SFTPClientKeyboardInteractiveTests` (end to end) in TeleportKit's test target.
+
+## Patch: no window adjust after our own close
+
+Backport of [apple/swift-nio-ssh#144](https://github.com/apple/swift-nio-ssh/pull/144)
+(in Apple's 0.7.0). After we send `CHANNEL_CLOSE`, data the server had already
+sent still arrives. Once it came to half a receive window,
+`SSHChildChannel.deliverSingleRead` sent a window adjust, which the state
+machine treats as a programming error and traps on, taking the app down
+(GitHub issue #6). It now also checks `state.sentClose`. Drop this patch when
+upgrading to a version based on 0.7.0 or later.
+
+Covered by `SSHChannelCloseRaceTests` in TeleportKit's test target.
 
 ## Patch: ask before signing (public key queries, RFC 4252 section 7)
 
