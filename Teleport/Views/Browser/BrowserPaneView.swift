@@ -592,7 +592,7 @@ struct FileListView: View {
                 if isDropTargeted != targeted { isDropTargeted = targeted }
                 if dropFolderFrame != frame { dropFolderFrame = frame }
             },
-            perform: { providers, folder in performDrop(providers, into: folder) }
+            perform: { info, folder in performDrop(info, into: folder) }
         ))
         .onKeyPress(.return) {
             guard let item = vm.selectedFileItems.first else { return .ignored }
@@ -1172,51 +1172,33 @@ struct FileListView: View {
     }
 
     /// Route a completed drop. `folder` is the hovered folder row, if any.
-    private func performDrop(_ providers: [NSItemProvider], into folder: FileItem?) -> Bool {
-        let remoteID = UTType.teleportRemoteItem.identifier
-        let remote = providers.filter { $0.hasItemConformingToTypeIdentifier(remoteID) }
+    private func performDrop(_ info: DropInfo, into folder: FileItem?) -> Bool {
         // A remote drag's file promise is never honoured as a local file: that
         // would download-then-reupload the item onto itself.
-        let local = remote.isEmpty
-            ? providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
-            : []
-
-        if vm.isLocal {
-            if !remote.isEmpty {
-                let dir = URL(fileURLWithPath: folder?.path ?? vm.currentPath)
-                let refs = requestRemoteRefs(remote)
-                Task { downloadRefs(await refs.values(), into: dir) }
-                return true
-            }
-            if let folder, !local.isEmpty {
-                let urls = requestFileURLs(local)
-                Task { moveOrCopyLocal(await urls.values(), into: folder) }
-                return true
-            }
-        } else {
-            if !remote.isEmpty {
+        if info.hasItemsConforming(to: [.teleportRemoteItem]) {
+            let refs = RemoteFileRef.onDragPasteboard()
+            guard !refs.isEmpty else { return false }
+            if vm.isLocal {
+                downloadRefs(refs, into: URL(fileURLWithPath: folder?.path ?? vm.currentPath))
+            } else {
                 guard let folder else { return false }
-                let refs = requestRemoteRefs(remote)
-                Task { moveRemote(await refs.values(), into: folder) }
-                return true
+                moveRemote(refs, into: folder)
             }
-            if !local.isEmpty {
-                let parent = folder?.path ?? vm.currentPath
-                let urls = requestFileURLs(local)
-                Task { uploadLocalURLs(await urls.values(), toRemoteParent: parent) }
-                return true
-            }
+            return true
         }
-        return false
-    }
 
-    /// Ask for the in-app remote-item payloads carried by `providers`.
-    private func requestRemoteRefs(_ providers: [NSItemProvider]) -> DropPayloads<RemoteFileRef> {
-        DropPayloads(providers) { provider, done in
-            _ = provider.loadDataRepresentation(forTypeIdentifier: UTType.teleportRemoteItem.identifier) { data, _ in
-                done(data.flatMap { try? JSONDecoder().decode(RemoteFileRef.self, from: $0) })
-            }
+        let providers = info.itemProviders(for: [.fileURL])
+        guard !providers.isEmpty else { return false }
+        if vm.isLocal {
+            guard let folder else { return false }
+            let urls = requestFileURLs(providers)
+            Task { moveOrCopyLocal(await urls.values(), into: folder) }
+        } else {
+            let parent = folder?.path ?? vm.currentPath
+            let urls = requestFileURLs(providers)
+            Task { uploadLocalURLs(await urls.values(), toRemoteParent: parent) }
         }
+        return true
     }
 
     /// Ask for the file URLs carried by `providers` (Finder or the local pane).
@@ -1270,7 +1252,7 @@ struct PaneDropDelegate: DropDelegate {
     let folderAt: (CGPoint) -> (folder: FileItem, frame: CGRect?)?
     let canDrop: (DropInfo, FileItem?) -> Bool
     let hover: (_ targeted: Bool, _ folderFrame: CGRect?) -> Void
-    let perform: ([NSItemProvider], FileItem?) -> Bool
+    let perform: (DropInfo, FileItem?) -> Bool
 
     func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: types) }
 
@@ -1295,7 +1277,7 @@ struct PaneDropDelegate: DropDelegate {
         hover(false, nil)
         let target = folderAt(info.location)
         guard canDrop(info, target?.folder) else { return false }
-        return perform(info.itemProviders(for: types), target?.folder)
+        return perform(info, target?.folder)
     }
 }
 
@@ -1398,6 +1380,10 @@ struct TableBridge: NSViewRepresentable {
         var onDoubleClick: (Int) -> Void
         weak var anchor: NSView?
         weak var tableView: NSTableView?
+        /// The table's own target. A table has one target for both clicks and
+        /// double clicks, and SwiftUI's list may be using it for clicks (the
+        /// sidebar's does), so whatever isn't ours is passed on to it.
+        private weak var tableTarget: NSObject?
 
         init(handle: TableHandle?, onConnect: (() -> Void)?, onDoubleClick: @escaping (Int) -> Void) {
             self.handle = handle
@@ -1408,8 +1394,7 @@ struct TableBridge: NSViewRepresentable {
         func connectIfNeeded() {
             if let tv = tableView {
                 if tv.target !== self || tv.doubleAction != #selector(handleDoubleClick) {
-                    tv.target = self
-                    tv.doubleAction = #selector(handleDoubleClick)
+                    takeDoubleClicks(from: tv)
                 }
                 return
             }
@@ -1434,9 +1419,26 @@ struct TableBridge: NSViewRepresentable {
             guard let tv = best?.table else { return }
             tableView = tv
             handle?.tableView = tv
-            tv.target = self
-            tv.doubleAction = #selector(handleDoubleClick)
+            takeDoubleClicks(from: tv)
             onConnect?()
+        }
+
+        private func takeDoubleClicks(from table: NSTableView) {
+            if let current = table.target, current !== self {
+                // Another bridge may have got here first: stand in for it, and
+                // go to the list's own target rather than through it.
+                tableTarget = (current as? Coordinator)?.tableTarget ?? current as? NSObject
+            }
+            table.target = self
+            table.doubleAction = #selector(handleDoubleClick)
+        }
+
+        override func responds(to selector: Selector!) -> Bool {
+            super.responds(to: selector) || tableTarget?.responds(to: selector) == true
+        }
+
+        override func forwardingTarget(for selector: Selector!) -> Any? {
+            tableTarget?.responds(to: selector) == true ? tableTarget : super.forwardingTarget(for: selector)
         }
 
         @objc private func handleDoubleClick() {

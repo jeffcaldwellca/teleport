@@ -12,6 +12,8 @@
   waited on the dragged item's download, which couldn't run during quit.
 - **Dragging several items from the server pane to the local pane works.**
   Nothing happened unless a single item was dragged.
+- **RSA keys in ssh-agent work again** on servers that still accept them.
+  Since 1.3.1 the connection failed with "unsupported key type in PK_OK".
 - **SSH keys with 32 or more KDF rounds open with their passphrase.** That is
   `ssh-keygen`'s default from OpenSSH 10.6, and any key made with `-a 100`;
   the correct passphrase was reported as wrong.

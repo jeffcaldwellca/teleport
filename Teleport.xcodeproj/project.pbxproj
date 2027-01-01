@@ -24,6 +24,7 @@
 		5423CE2440C672B715811C88 /* HostKeyConfirmationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3BA2953683D09F359506EED /* HostKeyConfirmationTests.swift */; };
 		56DBAB17209E777F10BC08CB /* SessionTabBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 536FD7BA1778DFCEB189EFF7 /* SessionTabBar.swift */; };
 		5916F2793A703B0F061A1E06 /* ConnectionEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35047B775F3B89236A00502B /* ConnectionEditorView.swift */; };
+		5C59D76C8E9F97BAC79F2C52 /* TableBridgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BD719A693660716BB93E865 /* TableBridgeTests.swift */; };
 		5DAEFA2E959ACE939F23F91A /* BookmarkStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CA01CB3D387DD75FE765260 /* BookmarkStore.swift */; };
 		6148EE9A4711464D2392CB8B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 68E09A53E47A7183B9706F42 /* Assets.xcassets */; };
 		714F28460A52FC612334EF9A /* SyncSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24B8BEE9814AA8B348C14B4C /* SyncSheet.swift */; };
@@ -116,6 +117,7 @@
 		70CA4CDC200A3CC76A613853 /* FileRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileRowView.swift; sourceTree = "<group>"; };
 		73739901531CAFCBBB04ACF4 /* InteractivePromptSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InteractivePromptSheet.swift; sourceTree = "<group>"; };
 		75497495FECF0CA0E9CE8AA2 /* TransferIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransferIntegrationTests.swift; sourceTree = "<group>"; };
+		7BD719A693660716BB93E865 /* TableBridgeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TableBridgeTests.swift; sourceTree = "<group>"; };
 		801B05886CD72901068956E5 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
 		8789D60011F8B14C7DD9B4D4 /* Teleport.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Teleport.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		897D09181300499E04604530 /* DropPayloads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DropPayloads.swift; sourceTree = "<group>"; };
@@ -258,6 +260,7 @@
 				44DEE33285E690A23AA3FDA0 /* SSHKeyAuthIntegrationTests.swift */,
 				C1263184A33142977C401CA1 /* SSHKeyFingerprintTests.swift */,
 				37C218A391434313EA18B91F /* SyncViewModelTests.swift */,
+				7BD719A693660716BB93E865 /* TableBridgeTests.swift */,
 				75497495FECF0CA0E9CE8AA2 /* TransferIntegrationTests.swift */,
 				4BE3AA3C32D448809B92E6DC /* TransferQueueRetryTests.swift */,
 			);
@@ -444,6 +447,7 @@
 				FD51FF0BA0583AE5B04C1755 /* SSHKeyAuthIntegrationTests.swift in Sources */,
 				DB208E379D30A191C51F1ADF /* SSHKeyFingerprintTests.swift in Sources */,
 				DA2F0306FC0B80E1A8B71733 /* SyncViewModelTests.swift in Sources */,
+				5C59D76C8E9F97BAC79F2C52 /* TableBridgeTests.swift in Sources */,
 				D7419D108712F17D64859021 /* TransferIntegrationTests.swift in Sources */,
 				F377AC7C0B76AD1323EDCAB7 /* TransferQueueRetryTests.swift in Sources */,
 			);
