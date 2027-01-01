@@ -19,7 +19,18 @@ two SFTP bounds as [#144](https://github.com/orlandos-nl/Citadel/pull/144). The
 partial-success forwarding and the keyboard-interactive offer depend on the
 swift-nio-ssh changes and follow once those land.
 
+The KDF round limit is not proposed upstream yet.
+
 ## Patches
+
+### `Sources/Citadel/OpenSSHKey.swift` — accept 32 or more KDF rounds
+
+The parser refused encrypted key files with 32 or more bcrypt rounds. That is
+`ssh-keygen`'s default from OpenSSH 10.6, and `-a 100` is common on any
+version (GitHub issue #17). Any count above zero is now accepted here;
+`SSHPrivateKeyFile` in TeleportKit turns down counts too high to compute in
+reasonable time before the file gets this far. Covered by
+`SSHPrivateKeyFileTests`.
 
 ### `Sources/Citadel/SSHAuthenticationMethod.swift` — consult a custom delegate on every round
 

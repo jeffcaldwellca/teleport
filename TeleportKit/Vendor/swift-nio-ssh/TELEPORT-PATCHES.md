@@ -8,7 +8,7 @@ executables, the DocC catalogue and the DocC plugin dependency are left out;
 depends on it by path.
 
 To upgrade, replace `Sources/NIOSSH`, `LICENSE.txt` and `README.md`, keep this
-`Package.swift`, and re-apply the patch below. Every patched region is marked
+`Package.swift`, and re-apply the patches below. Every patched region is marked
 `Teleport patch`.
 
 ## Upstream
@@ -56,6 +56,18 @@ Servers that take passwords through PAM, and two-factor
 Covered by `KeyboardInteractiveMessageTests` (wire format) and
 `SFTPClientKeyboardInteractiveTests` (end to end) in TeleportKit's test target.
 
+## Patch: no window adjust after our own close
+
+Backport of [apple/swift-nio-ssh#144](https://github.com/apple/swift-nio-ssh/pull/144)
+(in Apple's 0.7.0). After we send `CHANNEL_CLOSE`, data the server had already
+sent still arrives. Once it came to half a receive window,
+`SSHChildChannel.deliverSingleRead` sent a window adjust, which the state
+machine treats as a programming error and traps on, taking the app down
+(GitHub issue #6). It now also checks `state.sentClose`. Drop this patch when
+upgrading to a version based on 0.7.0 or later.
+
+Covered by `SSHChannelCloseRaceTests` in TeleportKit's test target.
+
 ## Patch: ask before signing (public key queries, RFC 4252 section 7)
 
 Upstream's client signs every public key it offers, straight away. With keys
@@ -75,6 +87,10 @@ prompt, including the ones the server will turn down.
   byte for byte, and signing proves our key only to the server that asked.
   PK_OK of another algorithm, or with no query out, fails the connection. A FAILURE ends the query as usual, and the
   delegate is asked for the next offer.
+- `UserAuthPKOKMessage` carries the algorithm, and the key only when it is of
+  a type NIOSSH can read. An agent's RSA key isn't ("ssh-rsa" would have to be
+  registered, which would also offer it for host keys), and the PK_OK for one
+  used to fail the connection.
 - `SSHConnectionStateMachine` passes an incoming PK_OK to
   `AcceptsUserAuthMessages.receiveUserAuthPKOK`.
 

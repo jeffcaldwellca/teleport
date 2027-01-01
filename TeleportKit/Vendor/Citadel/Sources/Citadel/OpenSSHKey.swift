@@ -443,7 +443,10 @@ extension OpenSSH.KDF {
             guard
                 let salt = options.readSSHBuffer(),
                 let rounds: UInt32 = options.readInteger(),
-                rounds < 32
+                // Teleport patch: upstream takes fewer than 32 rounds only, which
+                // is ssh-keygen's default since OpenSSH 10.6. The caller sets the
+                // upper limit (SSHPrivateKeyFile.maximumKDFRounds).
+                rounds > 0
             else {
                 throw InvalidOpenSSHKey.invalidOrUnsupportedBCryptConfig
             }

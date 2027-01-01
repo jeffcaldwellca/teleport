@@ -43,14 +43,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var transferQueue: TransferQueueViewModel?
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let queue = transferQueue, queue.hasUnfinishedTransfers else { return .terminateNow }
+        guard let queue = transferQueue, queue.hasUnfinishedTransfers else {
+            withdrawDragPromises()
+            return .terminateNow
+        }
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Transfers are still in progress"
         alert.informativeText = "Quitting now stops them. Unfinished downloads keep their partial files, but the queue isn't restored when Teleport reopens."
         alert.addButton(withTitle: "Quit Anyway")
         alert.addButton(withTitle: "Cancel")
-        return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
+        guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
+        withdrawDragPromises()
+        return .terminateNow
+    }
+
+    /// An item dragged from the server pane is a promise to download it, and
+    /// it stays on the drag pasteboard after the drag ends. On quit AppKit
+    /// calls in every outstanding promise and blocks the main thread until
+    /// it's kept, which the download can't do: it needs the main actor. Clear
+    /// it first, or quitting hangs (GitHub issue #7).
+    private func withdrawDragPromises() {
+        NSPasteboard(name: .drag).clearContents()
     }
 }
 

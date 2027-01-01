@@ -242,7 +242,7 @@ extension UserAuthenticationStateMachine {
             guard let pending = self.publicKeyQuery.pending, case .privateKey(var key) = pending.offer else {
                 throw NIOSSHError.protocolViolation(protocolName: Self.protocolName, violation: "PK_OK without a public key query")
             }
-            guard key.publicKey.keyPrefix.elementsEqual(message.key.keyPrefix) else {
+            guard key.publicKey.keyPrefix.elementsEqual(message.algorithm.utf8) else {
                 throw NIOSSHError.protocolViolation(protocolName: Self.protocolName, violation: "PK_OK for a key that wasn't queried")
             }
             self.publicKeyQuery.pending = nil

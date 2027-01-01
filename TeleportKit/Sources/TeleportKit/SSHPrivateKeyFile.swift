@@ -86,6 +86,20 @@ public enum SSHPrivateKeyFile {
             )
         }
 
+        // Likewise for a round count that can't be used: checked up front so it
+        // neither hangs the app nor reads as a wrong passphrase.
+        if encrypted {
+            guard let rounds = container.kdfRounds, rounds > 0 else {
+                throw Failure.unsupported("This SSH key file is damaged or incomplete.")
+            }
+            guard rounds <= Self.maximumKDFRounds else {
+                throw Failure.unsupported(
+                    "This key's passphrase protection uses \(rounds) rounds, more than the \(Self.maximumKDFRounds) " +
+                    "supported here. Add the key to ssh-agent and turn on \u{201C}Use ssh-agent\u{201D}."
+                )
+            }
+        }
+
         switch container.keyType {
         case "ssh-ed25519":
             if encrypted && passphrase == nil { throw Failure.passphraseRequired }
@@ -124,6 +138,11 @@ public enum SSHPrivateKeyFile {
     }
 
     private static let decryptableCiphers: Set<String> = ["none", "aes128-ctr", "aes256-ctr"]
+
+    /// Most bcrypt rounds (`ssh-keygen -a`) a key file may ask for. The
+    /// default is 16 to 32 depending on the OpenSSH version and 100 is common;
+    /// each takes several milliseconds, so this many is a matter of seconds.
+    private static let maximumKDFRounds: UInt32 = 1024
 
     /// Editors and copy-paste leave CRLF line endings and stray blank lines.
     private static func normalise(_ text: String) -> String {
@@ -193,6 +212,9 @@ public enum SSHPrivateKeyFile {
 private struct OpenSSHContainer {
     let cipher: String
     let keyType: String
+    /// bcrypt rounds the passphrase goes through; nil when the file isn't
+    /// encrypted or doesn't say.
+    let kdfRounds: UInt32?
     let privateSection: ByteBuffer
 
     init?(_ text: String) {
@@ -208,13 +230,15 @@ private struct OpenSSHContainer {
         guard buffer.readBytes(length: magic.count) == magic,
               let cipher = buffer.readSSHString().map({ String(buffer: $0) }),
               buffer.readSSHString() != nil,                       // kdf name
-              buffer.readSSHString() != nil,                       // kdf options
+              var kdfOptions = buffer.readSSHString(),
               buffer.readInteger(as: UInt32.self) == 1,            // number of keys
               var publicBlob = buffer.readSSHString(),
               let keyType = publicBlob.readSSHString().map({ String(buffer: $0) }),
               let privateSection = buffer.readSSHString() else { return nil }
         self.cipher = cipher
         self.keyType = keyType
+        // bcrypt options: string salt, uint32 rounds. Empty for "none".
+        self.kdfRounds = kdfOptions.readSSHString().flatMap { _ in kdfOptions.readInteger(as: UInt32.self) }
         self.privateSection = privateSection
     }
 }
