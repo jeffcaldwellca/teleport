@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Dragging from the server pane no longer crashes on macOS 27** as the drag
+  enters a file list.
+- **Cancelling a large SFTP download can't crash the app.** Data still
+  arriving on a channel that had just been closed brought it down.
+- **Quitting after dragging from the server pane no longer hangs.** macOS
+  waited on the dragged item's download, which couldn't run during quit.
+- **Dragging several items from the server pane to the local pane works.**
+  Nothing happened unless a single item was dragged.
+- **SSH keys with 32 or more KDF rounds open with their passphrase.** That is
+  `ssh-keygen`'s default from OpenSSH 10.6, and any key made with `-a 100`;
+  the correct passphrase was reported as wrong.
+
 ## 1.3.1
 
 ### Fixed

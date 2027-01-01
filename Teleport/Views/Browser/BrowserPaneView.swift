@@ -507,24 +507,14 @@ struct FileListView: View {
                 // Drag lives on the row, not the cell, so the framework can tell
                 // a click (select) from a drag.
                 //
-                // Drops are split by origin. Drags from the *other* pane or
-                // Finder are handled pane-wide by `PaneDropDelegate`, which
-                // resolves the hovered folder row itself. Drags that start in
-                // this same table never reach the pane-level drop handler, so
-                // folder rows carry a row-level `dropDestination` for that one
-                // payload only. It has to stay that narrow: once a row claims a
-                // payload type the table rejects it everywhere else (file rows,
-                // empty space), which would kill the pane-wide fallback.
-                if vm.isLocal, item.isDropTargetFolder {
-                    // Local folder: dropping local items on it moves/copies them inside.
-                    TableRow(item)
-                        .draggable(URL(fileURLWithPath: item.path))
-                        .dropDestination(for: LocalFileDrop.self) { drops in
-                            moveOrCopyLocal(drops.map(\.url), into: item)
-                        }
-                        .contextMenu { contextMenu(for: item) }
-                } else if vm.isLocal {
-                    // Local file → real file URL (drag to remote pane / Finder).
+                // Drops, from whichever pane or app, are handled pane-wide by
+                // `PaneDropDelegate`, which resolves the hovered folder row
+                // itself. Don't give a row a `dropDestination`: a single one
+                // registers the whole table for drops, which keeps those drags
+                // from the pane's handler and, on macOS 27, crashes in SwiftUI
+                // as the drag enters the table (GitHub issue #5).
+                if vm.isLocal {
+                    // Local item → real file URL (drag to remote pane / Finder).
                     TableRow(item)
                         .draggable(URL(fileURLWithPath: item.path))
                         .contextMenu { contextMenu(for: item) }
@@ -543,16 +533,12 @@ struct FileListView: View {
                           let safeName = RemotePath.sanitizedFilename(item.name) {
                     // Remote folder → in-app ref (recursive queue download on
                     // the local pane) + directory promise for Finder drops.
-                    // Dropping remote items on it moves them into the folder.
                     TableRow(item)
                         .draggable(RemoteFolderDrag(sessionID: session.id,
                                                     connection: session.connection,
                                                     queue: appState.transferQueue,
                                                     remotePath: item.path,
                                                     folderName: safeName))
-                        .dropDestination(for: RemoteFileRef.self) { refs in
-                            moveRemote(refs, into: item)
-                        }
                         .contextMenu { contextMenu(for: item) }
                 } else {
                     TableRow(item)
@@ -1166,10 +1152,7 @@ struct FileListView: View {
 
     /// Whether dropping `info` here would do anything (highlight + accept). A
     /// drag from the remote pane also exposes a file promise, so the
-    /// remote-item payload is checked first and wins. Same-pane drags (local
-    /// files on the local pane, remote items on the remote pane) are handled
-    /// by the folder rows' own `dropDestination` and never arrive here, but
-    /// the rules below stay complete in case that changes.
+    /// remote-item payload is checked first and wins.
     private func canDrop(_ info: DropInfo, into folder: FileItem?) -> Bool {
         let remoteItems = info.hasItemsConforming(to: [.teleportRemoteItem])
         let localFiles  = !remoteItems && info.hasItemsConforming(to: [.fileURL])
@@ -1201,58 +1184,48 @@ struct FileListView: View {
         if vm.isLocal {
             if !remote.isEmpty {
                 let dir = URL(fileURLWithPath: folder?.path ?? vm.currentPath)
-                Task { downloadRefs(await loadRemoteRefs(remote), into: dir) }
+                let refs = requestRemoteRefs(remote)
+                Task { downloadRefs(await refs.values(), into: dir) }
                 return true
             }
             if let folder, !local.isEmpty {
-                Task { moveOrCopyLocal(await loadFileURLs(local), into: folder) }
+                let urls = requestFileURLs(local)
+                Task { moveOrCopyLocal(await urls.values(), into: folder) }
                 return true
             }
         } else {
             if !remote.isEmpty {
                 guard let folder else { return false }
-                Task { moveRemote(await loadRemoteRefs(remote), into: folder) }
+                let refs = requestRemoteRefs(remote)
+                Task { moveRemote(await refs.values(), into: folder) }
                 return true
             }
             if !local.isEmpty {
                 let parent = folder?.path ?? vm.currentPath
-                Task { uploadLocalURLs(await loadFileURLs(local), toRemoteParent: parent) }
+                let urls = requestFileURLs(local)
+                Task { uploadLocalURLs(await urls.values(), toRemoteParent: parent) }
                 return true
             }
         }
         return false
     }
 
-    /// Decode the in-app remote-item payloads carried by `providers`.
-    private func loadRemoteRefs(_ providers: [NSItemProvider]) async -> [RemoteFileRef] {
-        let typeID = UTType.teleportRemoteItem.identifier
-        var refs: [RemoteFileRef] = []
-        for provider in providers {
-            let data: Data? = await withCheckedContinuation { cont in
-                provider.loadDataRepresentation(forTypeIdentifier: typeID) { data, _ in
-                    cont.resume(returning: data)
-                }
-            }
-            if let data, let ref = try? JSONDecoder().decode(RemoteFileRef.self, from: data) {
-                refs.append(ref)
+    /// Ask for the in-app remote-item payloads carried by `providers`.
+    private func requestRemoteRefs(_ providers: [NSItemProvider]) -> DropPayloads<RemoteFileRef> {
+        DropPayloads(providers) { provider, done in
+            _ = provider.loadDataRepresentation(forTypeIdentifier: UTType.teleportRemoteItem.identifier) { data, _ in
+                done(data.flatMap { try? JSONDecoder().decode(RemoteFileRef.self, from: $0) })
             }
         }
-        return refs
     }
 
-    /// Resolve the file URLs carried by `providers` (Finder or the local pane).
-    private func loadFileURLs(_ providers: [NSItemProvider]) async -> [URL] {
-        var urls: [URL] = []
-        for provider in providers {
-            let url: URL? = await withCheckedContinuation { cont in
-                provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier) { item, _ in
-                    guard let data = item as? Data else { return cont.resume(returning: nil) }
-                    cont.resume(returning: URL(dataRepresentation: data, relativeTo: nil))
-                }
+    /// Ask for the file URLs carried by `providers` (Finder or the local pane).
+    private func requestFileURLs(_ providers: [NSItemProvider]) -> DropPayloads<URL> {
+        DropPayloads(providers) { provider, done in
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier) { item, _ in
+                done((item as? Data).flatMap { URL(dataRepresentation: $0, relativeTo: nil) })
             }
-            if let url { urls.append(url) }
         }
-        return urls
     }
 
     /// Upload local files/folders into `remoteParent` through the transfer
@@ -1288,12 +1261,10 @@ struct FileListView: View {
 
 // MARK: - Pane Drop Delegate
 
-/// Pane-wide drop handling for a file list: drags from the other pane or from
+/// Pane-wide drop handling for a file list: drags from either pane or from
 /// Finder. Tracks the folder row under the drag (via `TableHandle`) so the
 /// view can highlight it and route the drop into it, and falls back to the
-/// pane's current directory elsewhere. Drags that originate in the same table
-/// don't reach a pane-level drop handler; those go through the folder rows'
-/// `dropDestination` instead.
+/// pane's current directory elsewhere.
 struct PaneDropDelegate: DropDelegate {
     let types: [UTType]
     let folderAt: (CGPoint) -> (folder: FileItem, frame: CGRect?)?
@@ -1307,7 +1278,9 @@ struct PaneDropDelegate: DropDelegate {
         let target = folderAt(info.location)
         guard canDrop(info, target?.folder) else {
             hover(false, nil)
-            return DropProposal(operation: .cancel)
+            // Not `.cancel`: SwiftUI takes that as final and stops asking, and
+            // a drag within one pane always starts over a row it can't land on.
+            return DropProposal(operation: .forbidden)
         }
         hover(true, target?.frame)
         // Always propose `.copy`: SwiftUI's `draggable` sources only permit
