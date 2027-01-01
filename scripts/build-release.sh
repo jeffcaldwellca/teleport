@@ -89,8 +89,10 @@ xcodebuild \
     -project "Teleport.xcodeproj" \
     -scheme "$SCHEME" \
     -configuration "$CONFIG" \
-    -destination "platform=macOS" \
+    -destination "generic/platform=macOS" \
     -derivedDataPath "$DERIVED_DATA" \
+    ARCHS="arm64 x86_64" \
+    ONLY_ACTIVE_ARCH=NO \
     CODE_SIGN_STYLE=Manual \
     CODE_SIGN_IDENTITY="$SIGN_IDENTITY" \
     DEVELOPMENT_TEAM="$SIGN_TEAM" \
@@ -99,6 +101,13 @@ xcodebuild \
 
 if [[ ! -d "$APP_PATH" ]]; then
     echo "error: build succeeded but $APP_PATH was not produced" >&2
+    exit 1
+fi
+
+# 1.3.2 shipped for Apple silicon only after the CI runner changed, and nothing
+# noticed. Never package an app that is missing an architecture.
+if ! lipo "$APP_PATH/Contents/MacOS/$SCHEME" -verify_arch arm64 x86_64; then
+    echo "error: $SCHEME.app must contain arm64 and x86_64, got: $(lipo -archs "$APP_PATH/Contents/MacOS/$SCHEME")" >&2
     exit 1
 fi
 
