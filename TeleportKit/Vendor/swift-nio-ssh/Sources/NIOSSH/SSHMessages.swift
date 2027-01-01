@@ -196,7 +196,21 @@ extension SSHMessage {
         // SSH_MSG_USERAUTH_PK_OK
         static let id: UInt8 = 60
 
-        var key: NIOSSHPublicKey
+        /// Teleport patch: the key's algorithm, and the key itself unless it is
+        /// of a type we can't read. An ssh-agent RSA key is one such: we can
+        /// offer it, as a custom type, but "ssh-rsa" isn't a known algorithm.
+        var algorithm: String
+        var key: NIOSSHPublicKey?
+
+        init(key: NIOSSHPublicKey) {
+            self.algorithm = String(decoding: key.keyPrefix, as: UTF8.self)
+            self.key = key
+        }
+
+        init(unreadableKeyOfType algorithm: String) {
+            self.algorithm = algorithm
+            self.key = nil
+        }
     }
 
     /// Teleport patch: which method-specific message number 60 stands for.
@@ -822,8 +836,12 @@ extension ByteBuffer {
                 return nil
             }
 
+            // Teleport patch: a key of a type we can't read is still a yes to our query.
             guard NIOSSHPublicKey.knownAlgorithms.contains(where: { $0.elementsEqual(publicKeyType.readableBytesView) }) else {
-                throw NIOSSHError.invalidSSHMessage(reason: "unsupported key type in PK_OK")
+                guard publicKeyBytes.readSSHString() == publicKeyType else {
+                    throw NIOSSHError.invalidSSHMessage(reason: "inconsistent key type")
+                }
+                return .init(unreadableKeyOfType: String(buffer: publicKeyType))
             }
 
             guard let publicKey = try publicKeyBytes.readSSHHostKey() else {
@@ -1457,10 +1475,12 @@ extension ByteBuffer {
     }
 
     mutating func writeUserAuthPKOKMessage(_ message: SSHMessage.UserAuthPKOKMessage) -> Int {
+        // Teleport patch: we only send this for keys we have read.
+        guard let key = message.key else { preconditionFailure("PK_OK sent for an unreadable key") }
         var writtenBytes = 0
-        writtenBytes += self.writeSSHString(message.key.keyPrefix)
+        writtenBytes += self.writeSSHString(key.keyPrefix)
         writtenBytes += self.writeCompositeSSHString { buffer in
-            buffer.writeSSHHostKey(message.key)
+            buffer.writeSSHHostKey(key)
         }
         return writtenBytes
     }

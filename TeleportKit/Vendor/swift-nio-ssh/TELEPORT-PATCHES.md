@@ -87,6 +87,10 @@ prompt, including the ones the server will turn down.
   byte for byte, and signing proves our key only to the server that asked.
   PK_OK of another algorithm, or with no query out, fails the connection. A FAILURE ends the query as usual, and the
   delegate is asked for the next offer.
+- `UserAuthPKOKMessage` carries the algorithm, and the key only when it is of
+  a type NIOSSH can read. An agent's RSA key isn't ("ssh-rsa" would have to be
+  registered, which would also offer it for host keys), and the PK_OK for one
+  used to fail the connection.
 - `SSHConnectionStateMachine` passes an incoming PK_OK to
   `AcceptsUserAuthMessages.receiveUserAuthPKOK`.
 

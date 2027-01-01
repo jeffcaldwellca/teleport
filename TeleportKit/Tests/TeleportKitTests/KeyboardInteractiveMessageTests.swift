@@ -1,6 +1,7 @@
 import XCTest
 import NIOCore
 @testable import NIOSSH
+@testable import TeleportKit
 
 /// Wire format of the keyboard-interactive messages added to the vendored
 /// swift-nio-ssh (RFC 4256), and the parse of message number 60, which is
@@ -27,6 +28,26 @@ final class KeyboardInteractiveMessageTests: XCTestCase {
     func test_number60_isPublicKeyOK_whenPublicKeyIsOutstanding() throws {
         let key = NIOSSHPrivateKey(ed25519Key: .init()).publicKey
         XCTAssertEqual(try roundTrip(.userAuthPKOK(.init(key: key)), expecting: .publicKey), .userAuthPKOK(.init(key: key)))
+    }
+
+    /// An ssh-agent RSA key is offered as a query first, and "ssh-rsa" isn't a
+    /// key type NIOSSH can read. The server's yes must still parse: only the
+    /// algorithm is needed to go on and sign.
+    func test_publicKeyOK_forAKeyTypeWeCantRead_stillParses() throws {
+        var blob = ByteBuffer()
+        blob.writeSSHString(Data("ssh-rsa".utf8))
+        blob.writeSSHString(Data([1, 0, 1]))
+        blob.writeSSHString(Data(repeating: 0x5A, count: 256))
+        var buffer = ByteBuffer()
+        buffer.writeInteger(SSHMessage.UserAuthPKOKMessage.id)
+        buffer.writeSSHString(Data("ssh-rsa".utf8))
+        buffer.writeSSHString(Data(blob.readableBytesView))
+
+        guard case .userAuthPKOK(let message)? = try buffer.readSSHMessage(methodSpecific: .publicKey) else {
+            return XCTFail("Expected PK_OK")
+        }
+        XCTAssertEqual(message.algorithm, "ssh-rsa")
+        XCTAssertEqual(buffer.readableBytes, 0)
     }
 
     func test_infoResponse_roundTrips() throws {
