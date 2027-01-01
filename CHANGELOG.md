@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.3
+
+### Fixed
+
+- **Teleport runs on Intel Macs again.** 1.3.2 was built for Apple silicon
+  only by mistake, so it wouldn't open on Intel. Everything fixed in 1.3.2 is
+  included here.
+
 ## 1.3.2
 
 ### Fixed

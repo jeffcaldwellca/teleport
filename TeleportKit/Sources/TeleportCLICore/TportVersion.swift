@@ -2,5 +2,5 @@
 /// this is the app's version; a test holds it equal to `MARKETING_VERSION`
 /// in project.yml.
 public enum TportVersion {
-    public static let current = "1.3.2"
+    public static let current = "1.3.3"
 }
