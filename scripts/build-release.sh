@@ -115,11 +115,20 @@ require_universal() {
 require_universal "$APP_PATH/Contents/MacOS/$SCHEME"
 
 echo "==> building tport (Release)"
-# With more than one --arch the product goes to a different folder than
-# .build/release, so ask SwiftPM where it is.
-TPORT_BUILD=(swift build -c release --product tport --arch arm64 --arch x86_64)
-(cd "$REPO_ROOT/TeleportKit" && "${TPORT_BUILD[@]}")
-TPORT_BUILT="$(cd "$REPO_ROOT/TeleportKit" && "${TPORT_BUILD[@]}" --show-bin-path)/tport"
+# One build per architecture, joined with lipo. Passing both --arch flags at
+# once makes SwiftPM switch build systems, and in Xcode 16.4 (the CI runner's)
+# that one reports an error about swift-collections and exits 1 even though the
+# build succeeded.
+# Keep the file name: codesign takes the signing identifier from it.
+TPORT_BUILT="$BUILD_DIR/universal/tport"
+mkdir -p "$(dirname "$TPORT_BUILT")"
+TPORT_SLICES=()
+for arch in arm64 x86_64; do
+    TPORT_BUILD=(swift build --package-path "$REPO_ROOT/TeleportKit" -c release --product tport --arch "$arch")
+    "${TPORT_BUILD[@]}"
+    TPORT_SLICES+=("$("${TPORT_BUILD[@]}" --show-bin-path)/tport")
+done
+lipo -create "${TPORT_SLICES[@]}" -output "$TPORT_BUILT"
 if [[ ! -f "$TPORT_BUILT" ]]; then
     echo "error: tport build succeeded but $TPORT_BUILT was not produced" >&2
     exit 1
