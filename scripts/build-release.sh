@@ -105,19 +105,27 @@ if [[ ! -d "$APP_PATH" ]]; then
 fi
 
 # 1.3.2 shipped for Apple silicon only after the CI runner changed, and nothing
-# noticed. Never package an app that is missing an architecture.
-if ! lipo "$APP_PATH/Contents/MacOS/$SCHEME" -verify_arch arm64 x86_64; then
-    echo "error: $SCHEME.app must contain arm64 and x86_64, got: $(lipo -archs "$APP_PATH/Contents/MacOS/$SCHEME")" >&2
-    exit 1
-fi
+# noticed. Never package a binary that is missing an architecture.
+require_universal() {
+    lipo "$1" -verify_arch arm64 x86_64 || {
+        echo "error: $1 must contain arm64 and x86_64, got: $(lipo -archs "$1")" >&2
+        exit 1
+    }
+}
+require_universal "$APP_PATH/Contents/MacOS/$SCHEME"
 
 echo "==> building tport (Release)"
-(cd "$REPO_ROOT/TeleportKit" && swift build -c release --product tport)
-TPORT_BUILT="$REPO_ROOT/TeleportKit/.build/release/tport"
+# With more than one --arch the product goes to a different folder than
+# .build/release, so ask SwiftPM where it is.
+TPORT_BUILD=(swift build -c release --product tport --arch arm64 --arch x86_64)
+(cd "$REPO_ROOT/TeleportKit" && "${TPORT_BUILD[@]}")
+TPORT_BUILT="$(cd "$REPO_ROOT/TeleportKit" && "${TPORT_BUILD[@]}" --show-bin-path)/tport"
 if [[ ! -f "$TPORT_BUILT" ]]; then
     echo "error: tport build succeeded but $TPORT_BUILT was not produced" >&2
     exit 1
 fi
+
+require_universal "$TPORT_BUILT"
 
 echo "==> signing tport"
 # No entitlements needed: tport is deliberately unsandboxed (a CLI tool needs

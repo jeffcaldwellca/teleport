@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **The `tport` command-line tool runs on Intel Macs.** The copy inside the
+  app was built for Apple silicon only.
+
 ## 1.3.3
 
 ### Fixed
