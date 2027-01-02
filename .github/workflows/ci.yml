@@ -54,3 +54,29 @@ jobs:
 
       - name: Test TeleportKit (tport CLI + core)
         run: cd TeleportKit && swift test
+
+  # The release script builds differently from the steps above (Release, Intel
+  # and Apple silicon), so run it here too rather than find out after tagging.
+  release-build:
+    name: Release build
+    runs-on: macos-15
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Build the release app (ad-hoc signed)
+        env:
+          TELEPORT_SIGN_IDENTITY: "-"
+          TELEPORT_MARKETING_VERSION: "0.0.0"
+        run: scripts/build-release.sh
+
+      - name: Check the built programs
+        run: |
+          for bin in build/Teleport.app/Contents/MacOS/Teleport \
+                     build/Teleport.app/Contents/Resources/tport; do
+            lipo "$bin" -verify_arch arm64 x86_64
+          done
+          build/Teleport.app/Contents/Resources/tport --version
